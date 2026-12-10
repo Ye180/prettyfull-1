@@ -1,4 +1,9 @@
-import type { CurrencyCode, IntegrationEnvironment } from "@prettyfull/contracts";
+import type {
+	CurrencyCode,
+	IntegrationEnvironment,
+	MobileMoneyCountry,
+	PaymentAction,
+} from "@prettyfull/contracts";
 
 /**
  * Interface commune des agrégateurs de paiement (§2.5).
@@ -62,6 +67,13 @@ export interface PaymentInitiateContext extends ProviderRuntimeConfig {
 	 * seconde que la cliente pourrait régler en double.
 	 */
 	previousTransactionId?: string | null;
+	/** Date de la tentative précédente : une demande trop récente peut encore être validée. */
+	previousAttemptAt?: Date | null;
+	/**
+	 * Données saisies au paiement (Mobile Money : pays, opérateur, numéro).
+	 * Déjà contrôlées par `validatePayment` au passage en commande.
+	 */
+	paymentDetails?: Record<string, string>;
 }
 
 export interface PaymentInitiateResult {
@@ -76,6 +88,13 @@ export interface PaymentInitiateResult {
 	redirectUrl: string | null;
 	raw?: Record<string, unknown>;
 	errorMessage?: string;
+	/**
+	 * Requête envoyée, **sans secret**, conservée au journal des transactions.
+	 * Une reprise de paiement ou un remboursement en relit `paymentDetails`.
+	 */
+	request?: Record<string, unknown>;
+	/** Mobile Money : écran à montrer au client (redirection, QR code, attente). */
+	action?: PaymentAction;
 }
 
 export interface WebhookRequest {
@@ -105,6 +124,10 @@ export interface RefundContext extends ProviderRuntimeConfig {
 	providerTransactionId: string | null;
 	amount: number;
 	reason: string;
+	/** Requête du paiement d'origine (`transactions.raw_request`), sans secret. */
+	paymentRequest?: Record<string, unknown> | null;
+	/** URL de notification à transmettre si le prestataire en attend une. */
+	webhookUrl?: string;
 }
 
 export interface RefundResult {
@@ -112,6 +135,32 @@ export interface RefundResult {
 	providerRefundId: string | null;
 	raw?: Record<string, unknown>;
 	errorMessage?: string;
+	/**
+	 * Issue inconnue (pas de réponse du prestataire) : l'argent est peut-être
+	 * parti. Le remboursement est tracé « en attente » avec ce message, et ne
+	 * doit jamais être relancé automatiquement.
+	 */
+	manualCheck?: string;
+}
+
+/** Statut d'une transaction relu chez le prestataire. */
+export interface PaymentStatusReading {
+	status: "success" | "failed" | "pending";
+	/** Mot d'état inconnu du prestataire : traité « en attente », à surveiller. */
+	unknownState: boolean;
+	/** État brut renvoyé par le prestataire, pour le journal. */
+	rawState: string | null;
+	/** Montant encaissé, en unité principale ; `null` s'il n'est pas renvoyé. */
+	amount: number | null;
+	raw: Record<string, unknown>;
+}
+
+/** Le statut n'a pas pu être relu : ni succès ni échec, l'issue reste à établir. */
+export class PaymentStatusUnavailableError extends Error {
+	constructor(message: string) {
+		super(message);
+		this.name = "PaymentStatusUnavailableError";
+	}
 }
 
 export interface ProviderTestResult {
@@ -151,4 +200,29 @@ export interface PaymentAdapter {
 
 	/** Vérification de configuration déclenchée depuis le panel avant activation. */
 	test?(config: ProviderRuntimeConfig): Promise<ProviderTestResult>;
+
+	/**
+	 * Contrôle des données de paiement **avant** la création de la commande
+	 * (montant minimum, opérateur, numéro). Renvoie le message d'erreur à
+	 * montrer au client, ou `null`.
+	 */
+	validatePayment?(input: {
+		amount: number;
+		currency: CurrencyCode;
+		details: Record<string, string> | undefined;
+		config: ProviderRuntimeConfig;
+	}): string | null;
+
+	/**
+	 * Relit le statut d'une transaction chez le prestataire. Lève
+	 * `PaymentStatusUnavailableError` si la réponse manque ou est illisible.
+	 * Sert au webhook « signal », à la page de retour et au rapprochement.
+	 */
+	fetchStatus?(
+		providerTransactionId: string,
+		config: ProviderRuntimeConfig,
+	): Promise<PaymentStatusReading>;
+
+	/** Mobile Money : pays et opérateurs proposés au storefront. */
+	mobileMoneyCatalog?(config: ProviderRuntimeConfig): MobileMoneyCountry[];
 }

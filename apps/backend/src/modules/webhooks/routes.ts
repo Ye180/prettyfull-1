@@ -11,6 +11,7 @@ import {
 } from "../../integrations/payment/registry.js";
 import { markOrderPaid, markPaymentFailed } from "../orders/service.js";
 import type { AppEnv } from "../../middleware/request-context.js";
+import { pixelinnovWebhookRoutes } from "./pixelinnov.js";
 
 /**
  * Réception des notifications d'agrégateurs (§2.5).
@@ -31,6 +32,10 @@ import type { AppEnv } from "../../middleware/request-context.js";
  *    un écart empêche la confirmation.
  */
 export const webhookRoutes = new Hono<AppEnv>();
+
+// Pixelinnov ne signe pas : le signal est traité à part (relecture du
+// statut), et monté avant la route générique, qui exige une signature.
+webhookRoutes.route("/pixelinnov", pixelinnovWebhookRoutes);
 
 webhookRoutes.post("/:provider", async (c) => {
 	const providerKey = c.req.param("provider");

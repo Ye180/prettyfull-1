@@ -22,6 +22,7 @@ import { renderInvoice } from "./invoice.js";
 import * as service from "./service.js";
 import { MINUTE, rateLimit } from "../../middleware/rate-limit.js";
 import { conflict } from "../../lib/errors.js";
+import { getPaymentProgress } from "../payments/reconcile.js";
 
 const idParam = z.object({ id: z.uuid() });
 
@@ -226,6 +227,25 @@ storeOrderConfirmationRoutes.post(
   async (c) =>
     c.json(
       await service.resumePayment(
+        c.req.valid("param").id,
+        c.req.valid("json").token,
+      ),
+    ),
+);
+
+/**
+ * Suivi du paiement depuis la page de retour : relit le statut chez le
+ * prestataire quand il le permet (Mobile Money), toutes les 5 s côté page.
+ * Large : un opérateur mobile partage souvent une IP entre clients (CGNAT).
+ */
+storeOrderConfirmationRoutes.post(
+  "/orders/:id/payment-progress",
+  rateLimit("payment-progress", 120, MINUTE),
+  validate("param", idParam),
+  validate("json", z.object({ token: z.string().min(16).max(64) })),
+  async (c) =>
+    c.json(
+      await getPaymentProgress(
         c.req.valid("param").id,
         c.req.valid("json").token,
       ),

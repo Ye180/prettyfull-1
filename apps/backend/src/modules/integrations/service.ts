@@ -296,12 +296,29 @@ export const listAvailablePaymentOptions = async (): Promise<PaymentOption[]> =>
 		// mieux vaut une option absente qu'un paiement qui échoue au clic.
 		if (!adapter || !isConfigured(adapter, row.credentials)) return [];
 
+		// Mobile Money : pays et opérateurs à proposer. Les réglages lus
+		// (pays activés) ne sont pas secrets, mais stockés chiffrés comme
+		// toutes les clés du panel.
+		const mobileMoney = adapter.mobileMoneyCatalog
+			? {
+					countries: adapter.mobileMoneyCatalog({
+						environment: "test",
+						credentials: resolveCredentials(
+							adapter.requiredCredentials,
+							decryptCredentials(row.credentials),
+						),
+						config: {},
+					}),
+				}
+			: undefined;
+
 		return [
 			{
 				key: adapter.key,
 				name: adapter.name,
 				description: adapter.description,
 				logoUrl: adapter.logoUrl,
+				...(mobileMoney ? { mobileMoney } : {}),
 			},
 		];
 	});

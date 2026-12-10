@@ -64,11 +64,11 @@ const CheckoutView = () => {
 						/>
 						<ReviewStep
 							cartId={cartId}
-							onPlaceOrder={(orderId, confirmationToken, paymentFailed) =>
+							onPlaceOrder={(orderId, confirmationToken, paymentFailed, awaitingMobilePayment) =>
 								router.push(
 									`/order-confirmation?order_id=${orderId}${
 										confirmationToken ? `&token=${confirmationToken}` : ""
-									}${paymentFailed ? "&payment=failed" : ""}`,
+									}${paymentFailed ? "&payment=failed" : awaitingMobilePayment ? "&payment=pending" : ""}`,
 								)
 							}
 						/>

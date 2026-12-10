@@ -135,9 +135,38 @@ export declare const checkoutSchema: z.ZodObject<{
     }, z.core.$strip>>;
     shippingRateId: z.ZodUUID;
     paymentProviderKey: z.ZodString;
+    paymentDetails: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
     note: z.ZodOptional<z.ZodString>;
 }, z.core.$strip>;
 export type CheckoutInput = z.infer<typeof checkoutSchema>;
+/**
+ * Ce que le prestataire demande de montrer au client après l'initiation
+ * (Mobile Money) : une page où l'envoyer, un QR code, ou rien - le client
+ * valide alors sur son téléphone.
+ */
+export declare const paymentActionSchema: z.ZodObject<{
+    redirectUrl: z.ZodNullable<z.ZodString>;
+    forceRedirect: z.ZodBoolean;
+    qrCode: z.ZodNullable<z.ZodString>;
+}, z.core.$strip>;
+export type PaymentAction = z.infer<typeof paymentActionSchema>;
+export type PaymentActionDecision = {
+    type: "redirect";
+    url: string;
+} | {
+    type: "qr";
+    qrCode: string;
+} | {
+    type: "wait";
+};
+/**
+ * Choix de l'écran à montrer, dans cet ordre :
+ *   1. redirection imposée (Wave) ;
+ *   2. ordinateur et QR code disponible : afficher le QR code ;
+ *   3. page de paiement de l'opérateur : rediriger ;
+ *   4. sinon : « Validez le paiement sur votre téléphone ».
+ */
+export declare const decidePaymentAction: (action: PaymentAction, isDesktop: boolean) => PaymentActionDecision;
 /** Réponse de passage de commande : `redirectUrl` si le PSP l'exige. */
 export declare const checkoutResultSchema: z.ZodObject<{
     orderId: z.ZodUUID;
@@ -163,7 +192,45 @@ export declare const checkoutResultSchema: z.ZodObject<{
     }>;
     redirectUrl: z.ZodNullable<z.ZodString>;
     transactionId: z.ZodNullable<z.ZodUUID>;
+    paymentAction: z.ZodOptional<z.ZodNullable<z.ZodObject<{
+        redirectUrl: z.ZodNullable<z.ZodString>;
+        forceRedirect: z.ZodBoolean;
+        qrCode: z.ZodNullable<z.ZodString>;
+    }, z.core.$strip>>>;
 }, z.core.$strip>;
+/**
+ * Suivi du paiement depuis la page de retour : relu chez le prestataire à
+ * chaque appel quand il le permet (`pollable`).
+ */
+export declare const orderPaymentProgressSchema: z.ZodObject<{
+    status: z.ZodEnum<{
+        pending_payment: "pending_payment";
+        paid: "paid";
+        preparing: "preparing";
+        shipped: "shipped";
+        delivered: "delivered";
+        cancelled: "cancelled";
+        refunded: "refunded";
+        disputed: "disputed";
+    }>;
+    paymentStatus: z.ZodEnum<{
+        paid: "paid";
+        cancelled: "cancelled";
+        refunded: "refunded";
+        pending: "pending";
+        authorized: "authorized";
+        failed: "failed";
+        partially_refunded: "partially_refunded";
+    }>;
+    providerKey: z.ZodNullable<z.ZodString>;
+    pollable: z.ZodBoolean;
+    action: z.ZodNullable<z.ZodObject<{
+        redirectUrl: z.ZodNullable<z.ZodString>;
+        forceRedirect: z.ZodBoolean;
+        qrCode: z.ZodNullable<z.ZodString>;
+    }, z.core.$strip>>;
+}, z.core.$strip>;
+export type OrderPaymentProgress = z.infer<typeof orderPaymentProgressSchema>;
 /**
  * Ligne de commande. Tous les libellés et le prix sont figés à l'achat
  * (§2.4 « snapshot »), donc indépendants des modifications ultérieures du

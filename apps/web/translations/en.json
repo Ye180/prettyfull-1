@@ -712,7 +712,13 @@
     "resumingPayment": "Redirecting…",
     "resumeError": "Unable to resume the payment. Please try again.",
     "paid": "Paid",
-    "awaitingPayment": "Awaiting payment"
+    "awaitingPayment": "Awaiting payment",
+    "mobileValidateTitle": "Approve the payment on your phone",
+    "mobileValidateDescription": "A payment request has just been sent to your phone. Confirm it with your PIN: this page updates automatically.",
+    "mobileQrTitle": "Scan to pay",
+    "mobileQrDescription": "Scan this QR code with your Mobile Money app. This page updates automatically once the payment is approved.",
+    "mobileQrAlt": "Mobile Money payment QR code",
+    "mobileSlow": "We haven't received your operator's confirmation yet. If you approved the payment, your order will be confirmed automatically within a few minutes."
   },
   "ContactPage": {
     "hero": {
@@ -861,7 +867,17 @@
       "paymentMethodLabel": "Payment method:",
       "completePreviousStep": "Complete the previous step to continue",
       "stripeLabel": "Secure payment by Stripe",
-      "stripeDescription": "You will be redirected to Stripe's payment page to pay by card, Apple Pay or Google Pay. Your card details never pass through our site."
+      "stripeDescription": "You will be redirected to Stripe's payment page to pay by card, Apple Pay or Google Pay. Your card details never pass through our site.",
+      "mobileMoney": {
+        "countryLabel": "Country of your Mobile Money account",
+        "operatorLabel": "Operator",
+        "phoneLabel": "{operator} number that will pay",
+        "phonePlaceholder": "{digits}-digit number",
+        "pushHint": "You will receive a payment request on this number, to approve with your PIN.",
+        "redirectHint": "You will approve the payment on the {operator} page.",
+        "phoneInvalid": "Invalid number: {digits} digits expected.",
+        "countryRequired": "Choose the country and operator of your Mobile Money account."
+      }
     },
     "checkoutForm": {
       "labelMethod": "How would you like to receive your order?",

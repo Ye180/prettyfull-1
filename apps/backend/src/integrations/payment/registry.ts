@@ -1,4 +1,5 @@
 import { manualAdapter } from "./providers/manual.js";
+import { pixelinnovAdapter } from "./providers/pixelinnov/index.js";
 import { stripeAdapter } from "./providers/stripe.js";
 import { stubAdapter } from "./providers/stub.js";
 import { waveAdapter } from "./providers/wave.js";
@@ -15,6 +16,7 @@ import type { CredentialField, PaymentAdapter } from "./types.js";
 const ADAPTERS: PaymentAdapter[] = [
   stripeAdapter,
   waveAdapter,
+  pixelinnovAdapter,
   manualAdapter,
   // Le prestataire fictif accepte des webhooks non signés : présent en
   // production, il permettrait à n'importe qui de marquer une commande payée.

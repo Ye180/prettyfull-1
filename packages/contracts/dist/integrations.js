@@ -119,12 +119,38 @@ export const shippingOptionSchema = z.object({
     estimatedDaysMin: z.number().int().nullable(),
     estimatedDaysMax: z.number().int().nullable(),
 });
+/**
+ * Opérateur Mobile Money proposé au storefront. Seul l'identifiant public est
+ * exposé : les `service_id` de collecte et d'envoi restent côté serveur.
+ */
+export const mobileMoneyOperatorSchema = z.object({
+    id: z.string(),
+    name: z.string(),
+    /** `true` : le paiement se valide sur une page de l'opérateur (Wave). */
+    redirects: z.boolean(),
+});
+/** Pays couvert par un agrégateur Mobile Money, avec ses opérateurs. */
+export const mobileMoneyCountrySchema = z.object({
+    /** ISO 3166-1 alpha-2 en minuscules. */
+    code: z.string(),
+    name: z.string(),
+    /** Indicatif sans « + » (225, 221…). */
+    dialCode: z.string(),
+    /** Nombre de chiffres du numéro national. */
+    phoneLength: z.number().int(),
+    operators: z.array(mobileMoneyOperatorSchema),
+});
 /** Moyen de paiement exposé au storefront (jamais de clés). */
 export const paymentOptionSchema = z.object({
     key: z.string(),
     name: z.string(),
     description: z.string().nullable(),
     logoUrl: z.string().nullable(),
+    /**
+     * Présent pour un agrégateur Mobile Money : le storefront demande alors
+     * pays, opérateur et numéro du payeur. Absent pour les autres moyens.
+     */
+    mobileMoney: z.object({ countries: z.array(mobileMoneyCountrySchema) }).optional(),
 });
 export const transactionListQuerySchema = paginationQuerySchema.extend({
     orderId: uuidSchema.optional(),

@@ -15,6 +15,8 @@ interface CheckoutState {
 
 	// Payment
 	selectedPaymentProviderId: string | null;
+	/** Mobile Money : `{ country, operator, phone }` du payeur. */
+	paymentDetails: Record<string, string> | null;
 
 	// Actions
 	setShippingAddress: (address: AddressData) => void;
@@ -22,6 +24,7 @@ interface CheckoutState {
 	setSameBillingAddress: (same: boolean) => void;
 	setSelectedShippingOptionId: (id: string | null) => void;
 	setSelectedPaymentProviderId: (id: string | null) => void;
+	setPaymentDetails: (details: Record<string, string> | null) => void;
 	reset: () => void;
 }
 
@@ -31,6 +34,7 @@ const initialState = {
 	sameBillingAddress: true,
 	selectedShippingOptionId: null,
 	selectedPaymentProviderId: null,
+	paymentDetails: null,
 };
 
 export const useCheckoutStore = create<CheckoutState>()(
@@ -45,6 +49,7 @@ export const useCheckoutStore = create<CheckoutState>()(
 				set({ selectedShippingOptionId: id }),
 			setSelectedPaymentProviderId: (id) =>
 				set({ selectedPaymentProviderId: id }),
+			setPaymentDetails: (details) => set({ paymentDetails: details }),
 			reset: () => set(initialState),
 		}),
 		{

@@ -7,8 +7,11 @@ import type {
 	ContentHighlight,
 	FeaturedEntry,
 	Order,
+	OrderPaymentProgress,
 	Paginated,
 	PaginationMeta,
+	PaymentAction,
+	PaymentOption,
 	Product,
 	ProductFacets,
 	ShippingOption,
@@ -228,9 +231,7 @@ export const fetchRegions = async (): Promise<StoreRegion[]> => {
 };
 
 export const fetchPaymentOptions = () =>
-	storeApi.get<{ key: string; name: string; description: string | null }[]>(
-		"/api/store/payment-options",
-	);
+	storeApi.get<PaymentOption[]>("/api/store/payment-options");
 
 // --- Commandes -------------------------------------------------------------
 
@@ -262,9 +263,21 @@ export const fetchOrderConfirmation = async (orderId: string, token: string) => 
  * page du prestataire, session expirée) et renvoie l'URL où rediriger.
  */
 export const resumeOrderPayment = (orderId: string, token: string) =>
-	storeApi.post<{ redirectUrl: string | null }>(`/api/store/orders/${orderId}/pay`, {
-		token,
-	});
+	storeApi.post<{ redirectUrl: string | null; paymentAction?: PaymentAction | null }>(
+		`/api/store/orders/${orderId}/pay`,
+		{ token },
+	);
+
+/**
+ * Suivi du paiement depuis la page de retour. Pour le Mobile Money, chaque
+ * appel relit le statut chez le prestataire (le webhook n'arrive pas toujours).
+ */
+export const fetchPaymentProgress = (orderId: string, token: string) =>
+	storeApi.post<OrderPaymentProgress>(
+		`/api/store/orders/${orderId}/payment-progress`,
+		{ token },
+		true,
+	);
 
 export const cancelOrder = async (orderId: string, reason?: string) => {
 	const order = await storeApi.post<Order>(`/api/store/orders/${orderId}/cancel`, {

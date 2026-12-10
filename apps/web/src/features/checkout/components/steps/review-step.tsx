@@ -21,6 +21,8 @@ interface ReviewStepProps {
 		orderId: string,
 		confirmationToken?: string,
 		paymentFailed?: boolean,
+		/** Mobile Money : le client valide sur son téléphone (ou par QR code). */
+		awaitingMobilePayment?: boolean,
 	) => void;
 }
 
@@ -65,7 +67,7 @@ export function ReviewStep({ cartId, onPlaceOrder }: ReviewStepProps) {
 
 			// Redirection vers la page du prestataire déjà lancée : naviguer
 			// par-dessus l'interromprait. Le bouton reste désactivé d'ici là.
-			if (order.redirectUrl) {
+			if (order.redirected) {
 				leaving = true;
 				return;
 			}
@@ -74,6 +76,7 @@ export function ReviewStep({ cartId, onPlaceOrder }: ReviewStepProps) {
 				order.orderId,
 				order.confirmationToken,
 				order.paymentStatus === "failed",
+				order.awaitingMobilePayment && order.paymentStatus === "pending",
 			);
 		} catch (err) {
 			// L'API nomme l'article épuisé et le disponible restant : afficher

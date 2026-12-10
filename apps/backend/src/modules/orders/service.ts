@@ -5,6 +5,7 @@ import {
 	type Order,
 	type OrderStatus,
 	type Paginated,
+	type PaymentAction,
 	type PaymentStatus,
 } from "@prettyfull/contracts";
 import { and, count, desc, eq, gte, ilike, inArray, isNotNull, lte, ne, or, sql } from "drizzle-orm";
@@ -339,6 +340,8 @@ export interface CheckoutResult {
 	transactionId: string | null;
 	/** Jeton de consultation, pour une commande passée sans compte. */
 	confirmationToken: string;
+	/** Mobile Money : écran à montrer (redirection, QR code, attente). */
+	paymentAction: PaymentAction | null;
 }
 
 /**
@@ -461,6 +464,16 @@ export const checkout = async (
 
 	const { adapter, runtime } = await loadProviderConfig(input.paymentProviderKey);
 
+	// Avant toute écriture : un numéro invalide ou un montant sous le minimum
+	// du prestataire ne doit ni créer de commande ni bloquer de stock.
+	const paymentProblem = adapter.validatePayment?.({
+		amount: total,
+		currency: cartRow.currency as CurrencyCode,
+		details: input.paymentDetails,
+		config: runtime,
+	});
+	if (paymentProblem) throw badRequest(paymentProblem);
+
 	const expiresAt = new Date(Date.now() + reservationMinutes(settings, adapter) * 60_000);
 
 	const { orderId, displayId } = await db.transaction(async (tx) => {
@@ -567,6 +580,7 @@ export const checkout = async (
 		},
 		...paymentUrls(storefront, orderId, adapter.key),
 		expiresAt,
+		paymentDetails: input.paymentDetails,
 	});
 
 	const [transaction] = await db
@@ -584,6 +598,7 @@ export const checkout = async (
 						: "pending",
 			amount: total,
 			currency: cartRow.currency,
+			rawRequest: initiation.request ?? null,
 			rawResponse: initiation.raw ?? null,
 			errorMessage: initiation.errorMessage ?? null,
 		})
@@ -614,6 +629,7 @@ export const checkout = async (
 		redirectUrl: initiation.redirectUrl,
 		transactionId: transaction?.id ?? null,
 		confirmationToken: confirmationTokenFor(orderId),
+		paymentAction: initiation.status === "pending" ? (initiation.action ?? null) : null,
 	};
 };
 
@@ -629,7 +645,7 @@ export const checkout = async (
 export const resumePayment = async (
 	orderId: string,
 	token: string,
-): Promise<{ redirectUrl: string | null }> => {
+): Promise<{ redirectUrl: string | null; paymentAction: PaymentAction | null }> => {
 	if (!safeCompare(token, confirmationTokenFor(orderId))) throw notFound("Commande");
 
 	const [order] = await db
@@ -658,6 +674,8 @@ export const resumePayment = async (
 		.select({
 			providerKey: t.transactions.providerKey,
 			providerTransactionId: t.transactions.providerTransactionId,
+			rawRequest: t.transactions.rawRequest,
+			createdAt: t.transactions.createdAt,
 		})
 		.from(t.transactions)
 		.where(and(eq(t.transactions.orderId, orderId), eq(t.transactions.kind, "payment")))
@@ -665,6 +683,17 @@ export const resumePayment = async (
 		.limit(1);
 
 	if (!previous) throw conflict("Aucun paiement à reprendre pour cette commande.");
+
+	// Mobile Money : même opérateur et même numéro que la tentative précédente.
+	const previousDetails = previous.rawRequest?.paymentDetails;
+	const paymentDetails =
+		previousDetails && typeof previousDetails === "object" && !Array.isArray(previousDetails)
+			? Object.fromEntries(
+					Object.entries(previousDetails).filter(
+						(entry): entry is [string, string] => typeof entry[1] === "string",
+					),
+				)
+			: undefined;
 
 	const { adapter, runtime } = await loadProviderConfig(previous.providerKey);
 	if (!adapter.supportsWebhooks) {
@@ -705,6 +734,8 @@ export const resumePayment = async (
 		...paymentUrls(env.STOREFRONT_URL, orderId, adapter.key),
 		expiresAt,
 		previousTransactionId: previous.providerTransactionId,
+		previousAttemptAt: previous.createdAt,
+		paymentDetails,
 	});
 
 	// Même session réutilisée : elle est déjà au journal.
@@ -717,6 +748,7 @@ export const resumePayment = async (
 			status: initiation.status === "failed" ? "failed" : "pending",
 			amount: order.total,
 			currency: order.currency,
+			rawRequest: initiation.request ?? null,
 			rawResponse: initiation.raw ?? null,
 			errorMessage: initiation.errorMessage ?? null,
 		});
@@ -733,7 +765,7 @@ export const resumePayment = async (
 			.where(and(eq(t.orders.id, orderId), eq(t.orders.paymentStatus, "failed")));
 	}
 
-	return { redirectUrl: initiation.redirectUrl };
+	return { redirectUrl: initiation.redirectUrl, paymentAction: initiation.action ?? null };
 };
 
 // --- Cycle de vie ----------------------------------------------------------
@@ -1043,6 +1075,7 @@ const refundLocked = async (
 		.select({
 			providerKey: t.transactions.providerKey,
 			providerTransactionId: t.transactions.providerTransactionId,
+			rawRequest: t.transactions.rawRequest,
 		})
 		.from(t.transactions)
 		.where(
@@ -1057,6 +1090,12 @@ const refundLocked = async (
 		.limit(1);
 
 	let providerRefundId: string | null = null;
+	/**
+	 * Envoi en cours ou d'issue inconnue (Mobile Money) : tracé « en attente »
+	 * pour que le rapprochement - ou un humain - en établisse l'issue. Il est
+	 * compté comme remboursé : un second clic ne doit pas renvoyer l'argent.
+	 */
+	let refundPending: { errorMessage: string | null } | null = null;
 
 	if (transaction) {
 		const adapter = getPaymentAdapter(transaction.providerKey);
@@ -1095,6 +1134,8 @@ const refundLocked = async (
 				providerTransactionId: transaction.providerTransactionId,
 				amount,
 				reason: input.reason,
+				paymentRequest: transaction.rawRequest,
+				webhookUrl: `${env.PUBLIC_API_URL}/api/webhooks/${transaction.providerKey}`,
 			});
 
 			if (result.status === "failed") {
@@ -1104,6 +1145,13 @@ const refundLocked = async (
 			}
 
 			providerRefundId = result.providerRefundId;
+
+			// Seuls les prestataires dont l'issue se relit (ou se vérifie à la
+			// main) gardent un remboursement « en attente » ; les autres restent
+			// tracés comme avant.
+			if (result.status === "pending" && (result.manualCheck || adapter.fetchStatus)) {
+				refundPending = { errorMessage: result.manualCheck ?? null };
+			}
 		}
 	}
 
@@ -1121,9 +1169,10 @@ const refundLocked = async (
 			providerKey: transaction?.providerKey ?? "manual",
 			providerTransactionId: providerRefundId,
 			kind: "refund",
-			status: "success",
+			status: refundPending ? "pending" : "success",
 			amount,
 			currency: order.currency,
+			errorMessage: refundPending?.errorMessage ?? null,
 		});
 
 		if (input.items) {

@@ -2,18 +2,31 @@
 
 import { ArrowRightIcon } from "@/components/icons/arrow-icon";
 import { useDisplayCurrency } from "@/hooks/use-display-currency";
-import { fetchOrderConfirmation, resumeOrderPayment } from "@/lib/store-api";
+import { resolvePaymentAction } from "@/features/checkout/lib/payment-action";
+import {
+	fetchOrderConfirmation,
+	fetchPaymentProgress,
+	resumeOrderPayment,
+} from "@/lib/store-api";
 import type { CurrencyCode } from "@prettyfull/contracts";
 import { Skeleton } from "@prettyfull/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import Image from "next/image";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
 /** Au-delà, on cesse d'interroger l'API : le webhook est anormalement lent. */
 const CONFIRMATION_TIMEOUT_MS = 60_000;
+
+/**
+ * Mobile Money : le client doit sortir son téléphone et valider. Le statut
+ * est relu chez le prestataire toutes les 5 s, plus longtemps qu'un webhook ;
+ * la tâche de rapprochement prend ensuite le relais côté serveur.
+ */
+const MOBILE_POLL_INTERVAL_MS = 5_000;
+const MOBILE_CONFIRMATION_TIMEOUT_MS = 10 * 60_000;
 
 const GENERIC_VARIANT_TITLES = ["default variant", "default", "default title"];
 
@@ -31,10 +44,14 @@ const OrderConfirmationView = () => {
 	const paymentReturn = searchParams.get("payment");
 	const [confirmationSlow, setConfirmationSlow] = useState(false);
 
+	const router = useRouter();
+	const pathname = usePathname();
+
 	const {
 		data: order,
 		isLoading,
 		error,
+		refetch: refetchOrder,
 	} = useQuery({
 		queryKey: ["order-confirmation", orderId, token],
 		queryFn: () => fetchOrderConfirmation(orderId as string, token as string),
@@ -50,13 +67,45 @@ const OrderConfirmationView = () => {
 				: false,
 	});
 
-	const confirming = paymentReturn === "success" && order?.payment_status === "pending";
+	const awaitingReturn = paymentReturn === "success" || paymentReturn === "pending";
+	const confirming = awaitingReturn && order?.payment_status === "pending";
+
+	/**
+	 * Relecture du statut chez le prestataire (Mobile Money). Pour les autres
+	 * moyens, la réponse indique `pollable: false` et la page s'en tient au
+	 * suivi existant, alimenté par webhook.
+	 */
+	const { data: progress } = useQuery({
+		queryKey: ["order-payment-progress", orderId, token],
+		queryFn: () => fetchPaymentProgress(orderId as string, token as string),
+		enabled: Boolean(orderId && token && confirming && order?.status !== "canceled"),
+		retry: false,
+		refetchInterval: (query) =>
+			query.state.data?.pollable &&
+			query.state.data.paymentStatus === "pending" &&
+			!confirmationSlow
+				? MOBILE_POLL_INTERVAL_MS
+				: false,
+	});
+
+	// Paiement soldé chez le prestataire : la commande est relue pour afficher
+	// la confirmation (ou la reprise en cas d'échec).
+	const progressStatus = progress?.paymentStatus;
+	useEffect(() => {
+		if (progressStatus && progressStatus !== "pending") void refetchOrder();
+	}, [progressStatus, refetchOrder]);
+
+	const mobilePayment = Boolean(progress?.pollable);
+	const paymentDecision = progress?.action ? resolvePaymentAction(progress.action) : null;
 
 	useEffect(() => {
 		if (!confirming) return;
-		const timer = setTimeout(() => setConfirmationSlow(true), CONFIRMATION_TIMEOUT_MS);
+		const timer = setTimeout(
+			() => setConfirmationSlow(true),
+			mobilePayment ? MOBILE_CONFIRMATION_TIMEOUT_MS : CONFIRMATION_TIMEOUT_MS,
+		);
 		return () => clearTimeout(timer);
-	}, [confirming]);
+	}, [confirming, mobilePayment]);
 
 	const paymentIncomplete =
 		order !== undefined &&
@@ -67,7 +116,22 @@ const OrderConfirmationView = () => {
 
 	const resumePayment = useMutation({
 		mutationFn: () => resumeOrderPayment(orderId as string, token as string),
-		onSuccess: ({ redirectUrl }) => {
+		onSuccess: ({ redirectUrl, paymentAction }) => {
+			if (paymentAction) {
+				const decision = resolvePaymentAction(paymentAction);
+				if (decision.type === "redirect") {
+					window.location.assign(decision.url);
+					return;
+				}
+				// Validation sur le téléphone ou QR code : suivi sur cette page.
+				setConfirmationSlow(false);
+				const params = new URLSearchParams(searchParams.toString());
+				params.set("payment", "pending");
+				router.replace(`${pathname}?${params.toString()}`);
+				void refetchOrder();
+				resumePayment.reset();
+				return;
+			}
 			if (redirectUrl) window.location.assign(redirectUrl);
 		},
 	});
@@ -163,14 +227,39 @@ const OrderConfirmationView = () => {
 					</div>
 				) : confirming ? (
 					<div role="status" className="text-center space-y-3 pb-8 sm:pb-10">
-						{!confirmationSlow && (
-							<div className="w-12 h-12 mx-auto mb-4 rounded-full border-4 border-gray-200 border-t-gray-900 animate-spin" />
+						{paymentDecision?.type === "qr" && !confirmationSlow ? (
+							<div className="mx-auto mb-4 w-fit p-4 bg-white rounded-2xl border border-gray-200 shadow-xs">
+								{/* eslint-disable-next-line @next/next/no-img-element -- image base64 du prestataire, pas d'optimisation possible */}
+								<img
+									src={paymentDecision.qrCode}
+									alt={t("mobileQrAlt")}
+									width={208}
+									height={208}
+									className="w-52 h-52 object-contain"
+								/>
+							</div>
+						) : (
+							!confirmationSlow && (
+								<div className="w-12 h-12 mx-auto mb-4 rounded-full border-4 border-gray-200 border-t-gray-900 animate-spin" />
+							)
 						)}
 						<h1 className="text-2xl sm:text-3xl font-extrabold font-sans tracking-tight text-gray-950">
-							{t("paymentConfirming")}
+							{mobilePayment
+								? paymentDecision?.type === "qr"
+									? t("mobileQrTitle")
+									: t("mobileValidateTitle")
+								: t("paymentConfirming")}
 						</h1>
 						<p className="text-sm sm:text-base text-gray-500 max-w-md mx-auto">
-							{confirmationSlow ? t("paymentSlow") : t("paymentConfirmingDescription")}
+							{confirmationSlow
+								? mobilePayment
+									? t("mobileSlow")
+									: t("paymentSlow")
+								: mobilePayment
+									? paymentDecision?.type === "qr"
+										? t("mobileQrDescription")
+										: t("mobileValidateDescription")
+									: t("paymentConfirmingDescription")}
 						</p>
 						<p className="text-xs uppercase tracking-widest text-gray-400 font-semibold pt-1">
 							{t("orderId", { id: order.display_id })}

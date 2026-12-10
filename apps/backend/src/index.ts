@@ -38,6 +38,7 @@ import {
 } from "./modules/uploads/routes.js";
 import { adminUsersRoutes } from "./modules/users/routes.js";
 import { webhookRoutes } from "./modules/webhooks/routes.js";
+import { startPaymentReconciler } from "./tasks/payment-reconciler.js";
 import { startReservationSweeper } from "./tasks/reservation-sweeper.js";
 
 const app = new Hono<AppEnv>();
@@ -176,6 +177,7 @@ serve({ fetch: app.fetch, port: env.PORT }, ({ port }) => {
   }
 
   startReservationSweeper();
+  startPaymentReconciler();
 });
 
 export type AppType = typeof app;

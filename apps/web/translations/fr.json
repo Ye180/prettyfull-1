@@ -712,7 +712,13 @@
     "resumingPayment": "Redirection…",
     "resumeError": "Impossible de reprendre le paiement. Veuillez réessayer.",
     "paid": "Payée",
-    "awaitingPayment": "En attente de paiement"
+    "awaitingPayment": "En attente de paiement",
+    "mobileValidateTitle": "Validez le paiement sur votre téléphone",
+    "mobileValidateDescription": "Une demande de paiement vient d'être envoyée sur votre téléphone. Confirmez-la avec votre code secret : cette page se met à jour automatiquement.",
+    "mobileQrTitle": "Scannez pour payer",
+    "mobileQrDescription": "Scannez ce QR code avec l'application de votre opérateur Mobile Money. Cette page se met à jour automatiquement après validation.",
+    "mobileQrAlt": "QR code de paiement Mobile Money",
+    "mobileSlow": "Nous n'avons pas encore reçu la confirmation de votre opérateur. Si vous avez validé le paiement, votre commande sera confirmée automatiquement dans quelques minutes."
   },
   "ContactPage": {
     "hero": {
@@ -861,7 +867,17 @@
       "paymentMethodLabel": "Moyen de paiement :",
       "completePreviousStep": "Complétez l'étape précédente pour continuer",
       "stripeLabel": "Paiement sécurisé par Stripe",
-      "stripeDescription": "Vous serez redirigé vers la page de paiement Stripe pour régler par carte, Apple Pay ou Google Pay. Vos coordonnées bancaires ne transitent jamais par notre site."
+      "stripeDescription": "Vous serez redirigé vers la page de paiement Stripe pour régler par carte, Apple Pay ou Google Pay. Vos coordonnées bancaires ne transitent jamais par notre site.",
+      "mobileMoney": {
+        "countryLabel": "Pays de votre compte Mobile Money",
+        "operatorLabel": "Opérateur",
+        "phoneLabel": "Numéro {operator} qui paiera",
+        "phonePlaceholder": "Numéro à {digits} chiffres",
+        "pushHint": "Vous recevrez une demande de paiement sur ce numéro, à valider avec votre code secret.",
+        "redirectHint": "Vous validerez le paiement sur la page {operator}.",
+        "phoneInvalid": "Numéro invalide : {digits} chiffres attendus.",
+        "countryRequired": "Choisissez le pays et l'opérateur de votre compte Mobile Money."
+      }
     },
     "checkoutForm": {
       "labelName": "Nom",

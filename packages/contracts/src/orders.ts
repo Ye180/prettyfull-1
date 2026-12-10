@@ -88,10 +88,54 @@ export const checkoutSchema = z.object({
 	billingAddress: addressInputSchema.optional(),
 	shippingRateId: uuidSchema,
 	paymentProviderKey: z.string().min(1).max(64),
+	/**
+	 * Données propres au moyen de paiement, validées par son adaptateur. Pour
+	 * le Mobile Money : `{ country, operator, phone }` du payeur.
+	 */
+	paymentDetails: z.record(z.string().max(32), z.string().trim().max(64)).optional(),
 	note: z.string().trim().max(1_000).optional(),
 });
 
 export type CheckoutInput = z.infer<typeof checkoutSchema>;
+
+/**
+ * Ce que le prestataire demande de montrer au client après l'initiation
+ * (Mobile Money) : une page où l'envoyer, un QR code, ou rien - le client
+ * valide alors sur son téléphone.
+ */
+export const paymentActionSchema = z.object({
+	redirectUrl: z.string().nullable(),
+	/** `true` : redirection obligatoire quel que soit l'appareil (Wave). */
+	forceRedirect: z.boolean(),
+	/** Image `data:image/png;base64,…`, à proposer sur ordinateur. */
+	qrCode: z.string().nullable(),
+});
+
+export type PaymentAction = z.infer<typeof paymentActionSchema>;
+
+export type PaymentActionDecision =
+	| { type: "redirect"; url: string }
+	| { type: "qr"; qrCode: string }
+	| { type: "wait" };
+
+/**
+ * Choix de l'écran à montrer, dans cet ordre :
+ *   1. redirection imposée (Wave) ;
+ *   2. ordinateur et QR code disponible : afficher le QR code ;
+ *   3. page de paiement de l'opérateur : rediriger ;
+ *   4. sinon : « Validez le paiement sur votre téléphone ».
+ */
+export const decidePaymentAction = (
+	action: PaymentAction,
+	isDesktop: boolean,
+): PaymentActionDecision => {
+	if (action.forceRedirect && action.redirectUrl) {
+		return { type: "redirect", url: action.redirectUrl };
+	}
+	if (isDesktop && action.qrCode) return { type: "qr", qrCode: action.qrCode };
+	if (action.redirectUrl) return { type: "redirect", url: action.redirectUrl };
+	return { type: "wait" };
+};
 
 /** Réponse de passage de commande : `redirectUrl` si le PSP l'exige. */
 export const checkoutResultSchema = z.object({
@@ -101,7 +145,24 @@ export const checkoutResultSchema = z.object({
 	paymentStatus: z.enum(PAYMENT_STATUSES),
 	redirectUrl: z.string().nullable(),
 	transactionId: uuidSchema.nullable(),
+	/** Mobile Money : écran à montrer (redirection, QR code, attente). */
+	paymentAction: paymentActionSchema.nullable().optional(),
 });
+
+/**
+ * Suivi du paiement depuis la page de retour : relu chez le prestataire à
+ * chaque appel quand il le permet (`pollable`).
+ */
+export const orderPaymentProgressSchema = z.object({
+	status: z.enum(ORDER_STATUSES),
+	paymentStatus: z.enum(PAYMENT_STATUSES),
+	providerKey: z.string().nullable(),
+	/** `true` : le statut peut être relu chez le prestataire, inutile d'attendre un webhook. */
+	pollable: z.boolean(),
+	action: paymentActionSchema.nullable(),
+});
+
+export type OrderPaymentProgress = z.infer<typeof orderPaymentProgressSchema>;
 
 // --- Commande --------------------------------------------------------------
 

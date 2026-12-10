@@ -1,4 +1,4 @@
-import type { Cart, CheckoutInput } from "@prettyfull/contracts";
+import type { Cart, CheckoutInput, PaymentAction } from "@prettyfull/contracts";
 import type { CartItem } from "@prettyfull/store";
 import { storeApi } from "./client";
 import type { StoreAddress } from "./types";
@@ -26,6 +26,8 @@ export interface CheckoutResult {
 	transactionId: string | null;
 	/** Autorise la consultation de la confirmation sans compte. */
 	confirmationToken: string;
+	/** Mobile Money : écran à montrer (redirection, QR code, attente). */
+	paymentAction?: PaymentAction | null;
 }
 
 /**

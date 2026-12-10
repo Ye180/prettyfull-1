@@ -7,6 +7,7 @@ import {
 } from "@/lib/store-api";
 import { useCartStore } from "@prettyfull/store";
 import { useMutation } from "@tanstack/react-query";
+import { resolvePaymentAction } from "../lib/payment-action";
 import { useCheckoutStore } from "../stores/use-checkout-store";
 
 /**
@@ -29,6 +30,7 @@ export const useCompleteCart = () =>
 				shippingAddress,
 				selectedShippingOptionId,
 				selectedPaymentProviderId,
+				paymentDetails,
 			} = useCheckoutStore.getState();
 
 			if (!shippingAddress) {
@@ -68,9 +70,22 @@ export const useCompleteCart = () =>
 				},
 				shippingRateId: selectedShippingOptionId,
 				paymentProviderKey: selectedPaymentProviderId,
+				...(paymentDetails ? { paymentDetails } : {}),
 			});
 
 			clearCart();
+
+			// Mobile Money : redirection (Wave, page opérateur), QR code sur
+			// ordinateur, ou validation sur le téléphone - ces deux derniers
+			// s'affichent sur la page de retour, qui suit le paiement.
+			if (result.paymentAction) {
+				const decision = resolvePaymentAction(result.paymentAction);
+				if (decision.type === "redirect") {
+					window.location.assign(decision.url);
+					return { ...result, redirected: true, awaitingMobilePayment: false };
+				}
+				return { ...result, redirected: false, awaitingMobilePayment: true };
+			}
 
 			// Le prestataire exige parfois une page de paiement hébergée (Wave) :
 			// on y envoie la cliente, la confirmation arrivera par webhook.
@@ -78,7 +93,11 @@ export const useCompleteCart = () =>
 				window.location.assign(result.redirectUrl);
 			}
 
-			return result;
+			return {
+				...result,
+				redirected: Boolean(result.redirectUrl),
+				awaitingMobilePayment: false,
+			};
 		},
 		onError: (error) => {
 			// L'API nomme l'article épuisé et le disponible restant : ce message

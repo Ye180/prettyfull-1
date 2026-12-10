@@ -1,6 +1,7 @@
 "use client";
 
 import { useDisplayCurrency } from "@/hooks/use-display-currency";
+import { StoreApiError } from "@/lib/store-api";
 import { Button } from "@prettyfull/ui";
 import { cn } from "@prettyfull/utils";
 import { useTranslations } from "next-intl";
@@ -117,7 +118,17 @@ export function DeliveryStep({ cartId, onComplete }: DeliveryStepProps) {
 
 					{(error || fetchError) && (
 						<div className="p-4 mb-4 text-sm text-red-800 bg-red-100 rounded-lg">
-							{error || t("loadOptionsError")}
+							{error ||
+								// Message de l'API (adresse refusée, champ manquant…) plutôt
+								// qu'un texte générique : la cliente sait quoi corriger.
+								(fetchError instanceof StoreApiError
+									? [
+											fetchError.message,
+											...Object.entries(fetchError.details ?? {}).map(
+												([field, messages]) => `${field} : ${messages.join(", ")}`,
+											),
+										].join(" - ")
+									: t("loadOptionsError"))}
 						</div>
 					)}
 

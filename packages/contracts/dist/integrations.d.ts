@@ -172,12 +172,48 @@ export declare const shippingOptionSchema: z.ZodObject<{
     estimatedDaysMax: z.ZodNullable<z.ZodNumber>;
 }, z.core.$strip>;
 export type ShippingOption = z.infer<typeof shippingOptionSchema>;
+/**
+ * Opérateur Mobile Money proposé au storefront. Seul l'identifiant public est
+ * exposé : les `service_id` de collecte et d'envoi restent côté serveur.
+ */
+export declare const mobileMoneyOperatorSchema: z.ZodObject<{
+    id: z.ZodString;
+    name: z.ZodString;
+    redirects: z.ZodBoolean;
+}, z.core.$strip>;
+export type MobileMoneyOperator = z.infer<typeof mobileMoneyOperatorSchema>;
+/** Pays couvert par un agrégateur Mobile Money, avec ses opérateurs. */
+export declare const mobileMoneyCountrySchema: z.ZodObject<{
+    code: z.ZodString;
+    name: z.ZodString;
+    dialCode: z.ZodString;
+    phoneLength: z.ZodNumber;
+    operators: z.ZodArray<z.ZodObject<{
+        id: z.ZodString;
+        name: z.ZodString;
+        redirects: z.ZodBoolean;
+    }, z.core.$strip>>;
+}, z.core.$strip>;
+export type MobileMoneyCountry = z.infer<typeof mobileMoneyCountrySchema>;
 /** Moyen de paiement exposé au storefront (jamais de clés). */
 export declare const paymentOptionSchema: z.ZodObject<{
     key: z.ZodString;
     name: z.ZodString;
     description: z.ZodNullable<z.ZodString>;
     logoUrl: z.ZodNullable<z.ZodString>;
+    mobileMoney: z.ZodOptional<z.ZodObject<{
+        countries: z.ZodArray<z.ZodObject<{
+            code: z.ZodString;
+            name: z.ZodString;
+            dialCode: z.ZodString;
+            phoneLength: z.ZodNumber;
+            operators: z.ZodArray<z.ZodObject<{
+                id: z.ZodString;
+                name: z.ZodString;
+                redirects: z.ZodBoolean;
+            }, z.core.$strip>>;
+        }, z.core.$strip>>;
+    }, z.core.$strip>>;
 }, z.core.$strip>;
 export type PaymentOption = z.infer<typeof paymentOptionSchema>;
 export declare const transactionListQuerySchema: z.ZodObject<{

@@ -8,6 +8,12 @@ import { useGetPaymentProviders } from "../../api/get-payment-providers";
 import { useInitPaymentSession } from "../../api/init-payment-session";
 import { useCheckoutStep } from "../../hooks/use-checkout-step";
 import { useCheckoutStore } from "../../stores/use-checkout-store";
+import {
+	MobileMoneyFields,
+	isMobileMoneyComplete,
+	nationalDigits,
+	type MobileMoneyValue,
+} from "../molecules/mobile-money-fields";
 
 interface PaymentMethod {
 	id: string;
@@ -28,18 +34,45 @@ export function PaymentStep({
 }: PaymentStepProps) {
 	const t = useTranslations("CheckoutPage.payment");
 	const { goToStep, isStepCompleted, isStepActive } = useCheckoutStep();
-	const { selectedPaymentProviderId, setSelectedPaymentProviderId } =
-		useCheckoutStore();
+	const {
+		selectedPaymentProviderId,
+		setSelectedPaymentProviderId,
+		paymentDetails,
+		setPaymentDetails,
+		shippingAddress,
+	} = useCheckoutStore();
 	const [selectedMethod, setSelectedMethod] = useState<string | null>(
 		selectedPaymentProviderId,
 	);
 	const [isLoading, setIsLoading] = useState(false);
 	const [error, setError] = useState<string | null>(null);
+	const tMobile = useTranslations("CheckoutPage.payment.mobileMoney");
 
 	// Get payment providers for this region
 	const { data: paymentProviders, isLoading: providersLoading } =
 		useGetPaymentProviders();
 	const initPaymentSession = useInitPaymentSession();
+
+	// Mobile Money : pays, opérateur et numéro du payeur. Pré-remplis depuis
+	// l'adresse de livraison, que le client peut corriger (autre numéro payeur).
+	const mobileMoneyCountries =
+		paymentProviders?.find((provider) => provider.id === selectedMethod)
+			?.mobileMoney?.countries ?? null;
+	const [mobileMoney, setMobileMoney] = useState<MobileMoneyValue>(() => ({
+		country:
+			paymentDetails?.country ??
+			(shippingAddress?.country_code ?? "").toLowerCase(),
+		operator: paymentDetails?.operator ?? "",
+		phone: paymentDetails?.phone ?? shippingAddress?.phone ?? "",
+	}));
+	const [mobileMoneyError, setMobileMoneyError] = useState<string | null>(null);
+
+	// Pays de livraison non couvert : premier pays proposé.
+	const mobileMoneyValue: MobileMoneyValue =
+		mobileMoneyCountries &&
+		!mobileMoneyCountries.some((country) => country.code === mobileMoney.country)
+			? { ...mobileMoney, country: mobileMoneyCountries[0]?.code ?? "", operator: "" }
+			: mobileMoney;
 
 	const isOpen = isStepActive("payment");
 	const isCompleted = isStepCompleted("payment");
@@ -51,6 +84,28 @@ export function PaymentStep({
 
 	const handleSubmit = async () => {
 		if (!selectedMethod || !cartId) return;
+
+		if (mobileMoneyCountries) {
+			const country = mobileMoneyCountries.find(
+				(entry) => entry.code === mobileMoneyValue.country,
+			);
+			if (!country || !isMobileMoneyComplete(mobileMoneyCountries, mobileMoneyValue)) {
+				setMobileMoneyError(
+					country
+						? tMobile("phoneInvalid", { digits: country.phoneLength })
+						: tMobile("countryRequired"),
+				);
+				return;
+			}
+			setMobileMoneyError(null);
+			setPaymentDetails({
+				country: mobileMoneyValue.country,
+				operator: mobileMoneyValue.operator,
+				phone: nationalDigits(country, mobileMoneyValue.phone),
+			});
+		} else {
+			setPaymentDetails(null);
+		}
 
 		setIsLoading(true);
 		setError(null);
@@ -104,7 +159,19 @@ export function PaymentStep({
 	const isSystemProvider =
 		selectedMethod?.includes("system") || selectedMethod?.includes("manual");
 
-	const canSubmit = selectedMethod !== null;
+	const canSubmit =
+		selectedMethod !== null &&
+		(!mobileMoneyCountries || Boolean(mobileMoneyValue.operator));
+
+	/** Résumé « Orange Money · +225 ••••••••12 » une fois l'étape validée. */
+	const mobileMoneySummary = (() => {
+		if (!paymentDetails || !mobileMoneyCountries) return null;
+		const country = mobileMoneyCountries.find((entry) => entry.code === paymentDetails.country);
+		const operator = country?.operators.find((entry) => entry.id === paymentDetails.operator);
+		if (!country || !operator) return null;
+		const phone = paymentDetails.phone ?? "";
+		return `${operator.name} · +${country.dialCode} ${"•".repeat(Math.max(0, phone.length - 2))}${phone.slice(-2)}`;
+	})();
 
 	return (
 		<div className="bg-white">
@@ -188,6 +255,19 @@ export function PaymentStep({
 						</div>
 					)}
 
+					{/* Mobile Money - pays, opérateur, numéro du payeur */}
+					{mobileMoneyCountries && mobileMoneyCountries.length > 0 && (
+						<MobileMoneyFields
+							countries={mobileMoneyCountries}
+							value={mobileMoneyValue}
+							onChange={(value) => {
+								setMobileMoney(value);
+								setMobileMoneyError(null);
+							}}
+							phoneError={mobileMoneyError}
+						/>
+					)}
+
 					{/* COD Info - Show for System/Manual provider */}
 					{isSystemProvider && (
 						<div className="p-4 space-y-2 text-sm bg-green-50 rounded-lg border border-green-200">
@@ -231,6 +311,9 @@ export function PaymentStep({
 								)
 							: ""}
 					</p>
+					{mobileMoneySummary && (
+						<p className="mt-1 text-gray-500">{mobileMoneySummary}</p>
+					)}
 				</div>
 			) : !canAccess ? (
 				<p className="text-sm text-gray-400">
