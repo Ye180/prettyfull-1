@@ -11,8 +11,29 @@ const BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:7777";
 
 let accessToken: string | null = null;
 
+/**
+ * Témoin de session posé sur le domaine du site, lu par `proxy.ts`.
+ *
+ * Le cookie `pf_store_refresh` appartient au domaine de l'API : quand le site
+ * et l'API ne partagent pas de domaine (dev local sur `api-dev`, déploiement
+ * `*.vercel.app`), le proxy ne le voit jamais et renvoyait `/account` vers
+ * `/login` juste après la connexion. Ce témoin ne prouve rien - l'API reste
+ * seule juge via le jeton - il évite seulement ce faux renvoi.
+ */
+export const SESSION_HINT_COOKIE = "pf_store_session";
+// Durée par défaut du cookie de rafraîchissement côté backend (30 jours).
+const SESSION_HINT_MAX_AGE = 60 * 60 * 24 * 30;
+
+export const hasSessionHint = (): boolean =>
+	typeof document !== "undefined" &&
+	document.cookie.split("; ").some((c) => c.startsWith(`${SESSION_HINT_COOKIE}=`));
+
 export const setStoreAccessToken = (token: string | null): void => {
 	accessToken = token;
+	if (typeof document === "undefined") return;
+	document.cookie = token
+		? `${SESSION_HINT_COOKIE}=1; path=/; max-age=${SESSION_HINT_MAX_AGE}; samesite=lax`
+		: `${SESSION_HINT_COOKIE}=; path=/; max-age=0; samesite=lax`;
 };
 
 export const getStoreAccessToken = (): string | null => accessToken;
@@ -48,15 +69,15 @@ const refreshSession = async (): Promise<boolean> => {
 			});
 
 			if (!response.ok) {
-				accessToken = null;
+				setStoreAccessToken(null);
 				return false;
 			}
 
 			const data = (await response.json()) as { accessToken: string };
-			accessToken = data.accessToken;
+			setStoreAccessToken(data.accessToken);
 			return true;
 		} catch {
-			accessToken = null;
+			setStoreAccessToken(null);
 			return false;
 		} finally {
 			queueMicrotask(() => {

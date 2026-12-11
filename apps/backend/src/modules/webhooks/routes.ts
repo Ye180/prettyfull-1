@@ -9,7 +9,8 @@ import {
 	getPaymentAdapter,
 	resolveCredentials,
 } from "../../integrations/payment/registry.js";
-import { markOrderPaid, markPaymentFailed } from "../orders/service.js";
+import { env, isProduction } from "../../lib/env.js";
+import { confirmationTokenFor, markOrderPaid, markPaymentFailed } from "../orders/service.js";
 import type { AppEnv } from "../../middleware/request-context.js";
 import { pixelinnovWebhookRoutes } from "./pixelinnov.js";
 
@@ -36,6 +37,37 @@ export const webhookRoutes = new Hono<AppEnv>();
 // Pixelinnov ne signe pas : le signal est traité à part (relecture du
 // statut), et monté avant la route générique, qui exige une signature.
 webhookRoutes.route("/pixelinnov", pixelinnovWebhookRoutes);
+
+/**
+ * Prestataire de test : sa « page de paiement » est cette URL, ouverte par le
+ * navigateur de la cliente. Elle rejoue la notification comme le ferait un
+ * vrai prestataire (même route POST, mêmes contrôles), puis ramène sur la
+ * page de confirmation. Absente en production, comme l'adaptateur.
+ * `simulate=failed` permet de tester le refus.
+ */
+if (!isProduction) {
+	webhookRoutes.get("/stub", async (c) => {
+		const reference = c.req.query("reference") ?? "";
+		const transaction = c.req.query("transaction") ?? "";
+		if (!z.uuid().safeParse(reference).success) return c.json({ received: false }, 400);
+
+		await webhookRoutes.request("/stub", {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({
+				event_id: `stub_return_${transaction}`,
+				transaction_id: transaction,
+				reference,
+				status: c.req.query("simulate") === "failed" ? "failed" : "success",
+			}),
+		});
+
+		const payment = c.req.query("simulate") === "failed" ? "cancelled" : "success";
+		return c.redirect(
+			`${env.STOREFRONT_URL}/order-confirmation?order_id=${reference}&token=${confirmationTokenFor(reference)}&payment=${payment}`,
+		);
+	});
+}
 
 webhookRoutes.post("/:provider", async (c) => {
 	const providerKey = c.req.param("provider");

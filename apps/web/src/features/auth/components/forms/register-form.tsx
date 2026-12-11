@@ -6,6 +6,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Button, Input, toast } from "@prettyfull/ui";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useQueryState } from "nuqs";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
@@ -31,6 +32,7 @@ export function RegisterForm({
 	const t = useTranslations("Auth.register");
 	// Même paramètre que le login : posé par `proxy.ts` sur une route protégée.
 	const [callbackUrl] = useQueryState("redirect");
+	const router = useRouter();
 
 	const {
 		register,
@@ -50,7 +52,7 @@ export function RegisterForm({
 			if (onSuccess) {
 				onSuccess();
 			} else {
-				redirectAfterAuth(callbackUrl);
+				redirectAfterAuth(router, callbackUrl);
 			}
 		} catch (error) {
 			toast.error(

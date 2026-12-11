@@ -26,7 +26,12 @@ const authRoutes = ["/login", "/create-account"];
  * `/login`).
  */
 function hasSession(request: NextRequest): boolean {
-  return Boolean(request.cookies.get("pf_store_refresh")?.value);
+  return Boolean(
+    request.cookies.get("pf_store_refresh")?.value ||
+      // Témoin posé par le site lui-même (`lib/store-api/client.ts`) : seul
+      // visible ici quand l'API tourne sur un autre domaine.
+      request.cookies.get("pf_store_session")?.value,
+  );
 }
 
 export function proxy(request: NextRequest) {

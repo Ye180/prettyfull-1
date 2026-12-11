@@ -446,7 +446,12 @@ export const pixelinnovAdapter: PaymentAdapter = {
 		if (outcome.kind === "unknown") {
 			return { ok: false, message: `Pixelinnov injoignable : ${outcome.reason}.` };
 		}
-		if (outcome.kind === "rejected" && /authori[sz]|api[_ ]?key|cl[ée]/i.test(outcome.message)) {
+		// Refus de clé documentés par PixPay (docs.pixpay.sn/fr/mobile-money/errors).
+		// « access denied » = clé absente ou invalide : sans lui, une mauvaise clé
+		// passait pour une connexion établie.
+		const keyRefused =
+			/authori[sz]|api[_ ]?key|admin_key|cl[ée]|access denied|permission|bla(c)?klist/i;
+		if (outcome.kind === "rejected" && keyRefused.test(outcome.message)) {
 			return { ok: false, message: outcome.message };
 		}
 		return { ok: true, message: "Connexion à Pixelinnov établie." };

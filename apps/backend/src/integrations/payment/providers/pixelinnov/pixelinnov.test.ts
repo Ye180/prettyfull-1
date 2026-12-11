@@ -495,3 +495,23 @@ test("statut relu : succès avec montant ; réponse illisible → indisponible",
 		name: "PaymentStatusUnavailableError",
 	});
 });
+
+test("test de connexion : les refus de clé documentés par PixPay sont des échecs", async () => {
+	// Messages verbatim de docs.pixpay.sn/fr/mobile-money/errors (+ variante « resource »).
+	for (const message of [
+		"access denied to this resource",
+		"access denied to this ressource",
+		"you are not authorized",
+		"you dont have permission to access this ressources. please contact support.",
+		"related admin_key not found in registry.",
+		"related partners is blaklisted to system.",
+	]) {
+		mockFetch(() => json(500, { statut_code: 500, message, data: [] }));
+		const result = await pixelinnovAdapter.test!(config);
+		assert.equal(result.ok, false, message);
+	}
+
+	// Transaction « 0 » inconnue mais clé acceptée : connexion valide.
+	mockFetch(() => json(500, { statut_code: 500, message: "transaction not found", data: [] }));
+	assert.equal((await pixelinnovAdapter.test!(config)).ok, true);
+});

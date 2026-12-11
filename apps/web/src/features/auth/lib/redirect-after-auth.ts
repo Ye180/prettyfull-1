@@ -1,9 +1,16 @@
+import type { useRouter } from "next/navigation";
+
 /**
  * Redirection après connexion/inscription.
  *
- * Navigation complète (pas `router.push`) : le cache du routeur client garde
- * la réponse obtenue avant connexion - le renvoi du proxy vers `/login` - et
- * la rejouerait, laissant la cliente bloquée sur la page de login.
+ * Navigation client (pas `window.location`) : le jeton d'accès vit en mémoire
+ * et un rechargement complet le perdrait. Quand l'API est sur un autre domaine
+ * que le site, le cookie de rafraîchissement n'est pas renvoyé au
+ * rechargement : la cliente arrivait déconnectée sur son profil.
+ *
+ * `refresh()` après `replace()` : le cache du routeur client peut garder le
+ * renvoi du proxy vers `/login` obtenu avant connexion. Le rafraîchissement
+ * redemande la route au serveur, où le proxy voit maintenant la session.
  *
  * Seuls les chemins internes sont suivis (open redirect). La cible est
  * résolue par le parseur d'URL du navigateur puis son origine comparée :
@@ -15,13 +22,18 @@ export const safeInternalUrl = (target: string | null, fallback = "/account"): s
 	try {
 		const url = new URL(target, window.location.origin);
 		// URL absolue, pas seulement le chemin : `/.//site.com` se normalise en
-		// `//site.com`, qui redeviendrait une adresse externe.
+		// `//site.com`, qui redeviendrait une adresse externe. Le routeur Next
+		// traite une URL absolue de même origine comme une navigation interne.
 		return url.origin === window.location.origin ? url.href : fallback;
 	} catch {
 		return fallback;
 	}
 };
 
-export const redirectAfterAuth = (target: string | null) => {
-	window.location.assign(safeInternalUrl(target));
+export const redirectAfterAuth = (
+	router: ReturnType<typeof useRouter>,
+	target: string | null,
+) => {
+	router.replace(safeInternalUrl(target));
+	router.refresh();
 };

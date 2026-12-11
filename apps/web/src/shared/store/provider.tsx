@@ -1,5 +1,5 @@
 "use client";
-import { storeApi } from "@/lib/store-api";
+import { hasSessionHint, storeApi } from "@/lib/store-api";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { NuqsAdapter } from "nuqs/adapters/next/app";
 import { useEffect, type PropsWithChildren } from "react";
@@ -24,9 +24,15 @@ const ProviderTree = buildProvidersTree([
  */
 const SessionBootstrap = () => {
 	useEffect(() => {
+		const hadHint = hasSessionHint();
 		storeApi.refreshSession().then((restored) => {
 			if (restored) {
 				queryClient.invalidateQueries({ queryKey: ["customer-profile"] });
+			} else if (hadHint) {
+				// Témoin périmé : le proxy a laissé passer une page protégée.
+				// `refreshSession` vient d'effacer le témoin, le rechargement
+				// laisse le proxy renvoyer vers `/login` (une seule fois).
+				window.location.reload();
 			}
 		});
 	}, []);

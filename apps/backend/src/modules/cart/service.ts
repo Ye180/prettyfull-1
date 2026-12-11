@@ -34,16 +34,24 @@ export const getOrCreateCart = async (owner: CartOwner): Promise<string> => {
 	const filter = ownerFilter(owner);
 	if (!filter) throw badRequest("Aucun identifiant de panier fourni.");
 
-	const [existing] = await db
-		.select({ id: t.carts.id })
-		.from(t.carts)
-		.where(and(filter, eq(t.carts.status, "active")))
-		.limit(1);
+	const findActive = async () => {
+		const [existing] = await db
+			.select({ id: t.carts.id })
+			.from(t.carts)
+			.where(and(filter, eq(t.carts.status, "active")))
+			.limit(1);
+		return existing?.id ?? null;
+	};
 
-	if (existing) return existing.id;
+	const existing = await findActive();
+	if (existing) return existing;
 
 	const settings = await getStoreSettings();
 
+	// Le tunnel lance plusieurs requêtes panier en parallèle (synchronisation,
+	// options de livraison) : deux d'entre elles peuvent ne rien trouver puis
+	// créer chacune un panier. Les index uniques `carts_active_*` refusent le
+	// second ; on reprend alors celui que l'autre requête vient de créer.
 	const [created] = await db
 		.insert(t.carts)
 		.values({
@@ -52,9 +60,14 @@ export const getOrCreateCart = async (owner: CartOwner): Promise<string> => {
 			currency: settings.defaultCurrency,
 			status: "active",
 		})
+		.onConflictDoNothing()
 		.returning({ id: t.carts.id });
 
-	return created!.id;
+	if (created) return created.id;
+
+	const winner = await findActive();
+	if (!winner) throw conflict("Panier en cours de création, veuillez réessayer.");
+	return winner;
 };
 
 /**

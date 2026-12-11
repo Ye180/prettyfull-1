@@ -5,6 +5,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Button, Input, toast } from "@prettyfull/ui";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useQueryState } from "nuqs";
 import { useForm } from "react-hook-form";
 import Flex from "../../../../../../../packages/ui/src/layouts/helpers/flex";
@@ -25,6 +26,7 @@ export function LoginForm({ onSuccess, onSwitchMode }: LoginFormProps = {}) {
 	// Nom du paramètre posé par `proxy.ts` quand il bounce une route protégée
 	// (`/account`, `/wishlist`, `/checkout`) vers `/login`.
 	const [callbackUrl] = useQueryState("redirect");
+	const router = useRouter();
 
 	const {
 		register,
@@ -42,7 +44,7 @@ export function LoginForm({ onSuccess, onSwitchMode }: LoginFormProps = {}) {
 			if (onSuccess) {
 				onSuccess();
 			} else {
-				redirectAfterAuth(callbackUrl);
+				redirectAfterAuth(router, callbackUrl);
 			}
 		} catch (error) {
 			toast.error(
