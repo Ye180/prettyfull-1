@@ -123,20 +123,20 @@ test("statut : data objet ou liste, identifiant nombre ou texte, state/status/st
 
 // --- Conversion collecte / envoi ----------------------------------------------
 
+// Identifiants « Intégration Unifiée » de docs.pixpay.sn (collecte, envoi).
 const TABLE: [string, number, number][] = [
-	["Orange CI", 431, 430],
-	["Wave CI", 231, 230],
-	["MTN CI", 525, 524],
-	["Moov CI", 333, 332],
-	["Wave SN", 211, 210],
-	["Orange SN", 213, 214],
-	["Moov ML", 355, 354],
-	["Orange ML", 387, 386],
-	["Moov BF", 239, 238],
-	["MTN BJ", 523, 522],
+	["Orange CI", 1000, 1001],
+	["MTN CI", 1002, 1003],
+	["Moov CI", 1004, 1005],
+	["Wave CI", 1006, 1007],
+	["Wave SN", 1008, 1009],
+	["Orange SN", 1010, 1011],
+	["Moov ML", 1014, 1015],
+	["Orange ML", 1016, 1017],
+	["MTN BJ", 1038, 1039],
 ];
 
-test("opérateurs proposés = corridors de l'offre PIXPAY (hors Free SN, identifiant non communiqué)", () => {
+test("opérateurs proposés = corridors de l'offre PIXPAY aux identifiants confirmés par la doc", () => {
 	const offered = publicCatalog("").map(
 		(country) => `${country.code}:${country.operators.map((entry) => entry.name).sort().join("+")}`,
 	);
@@ -144,9 +144,13 @@ test("opérateurs proposés = corridors de l'offre PIXPAY (hors Free SN, identif
 		"ci:MTN MoMo+Moov Money+Orange Money+Wave",
 		"sn:Orange Money+Wave",
 		"ml:Moov Money+Orange Money",
-		"bf:Moov Money",
+		// Burkina absent : Moov BF a les identifiants de Coris dans la doc.
 		"bj:MTN MoMo",
 	]);
+	// Anciens identifiants à 3 chiffres (« Marchand not have provider ») : refusés.
+	for (const legacy of [231, 230, 431, 211, 213, 239]) {
+		assert.throws(() => toSendServiceId(legacy), ServiceIdError, String(legacy));
+	}
 	// Le Cameroun n'est pas dans l'offre : ses identifiants sont refusés.
 	assert.throws(() => toSendServiceId(229), ServiceIdError);
 });
@@ -172,7 +176,7 @@ test("collecte avec un identifiant d'envoi, et inversement : bloqué", () => {
 	assert.throws(() => assertSendServiceId(999), ServiceIdError);
 });
 
-test("corps d'encaissement : uniquement les champs autorisés, business_name_id pour Wave Sénégal (211) seulement", () => {
+test("corps d'encaissement : uniquement les champs autorisés, business_name_id pour Wave Sénégal (1008) seulement", () => {
 	const base = {
 		amount: 1000,
 		destination: "0700000000",
@@ -195,19 +199,19 @@ test("corps d'encaissement : uniquement les champs autorisés, business_name_id 
 		"currency",
 	];
 
-	const ci = buildCollectPayload(API_KEY, { ...base, serviceId: 431 });
+	const ci = buildCollectPayload(API_KEY, { ...base, serviceId: 1000 });
 	assert.deepEqual(Object.keys(ci).sort(), [...allowed].sort());
 
-	const sn = buildCollectPayload(API_KEY, { ...base, serviceId: 211 });
-	assert.equal(buildCollectPayload(API_KEY, { ...base, serviceId: 213 }).business_name_id, undefined);
+	const sn = buildCollectPayload(API_KEY, { ...base, serviceId: 1008 });
+	assert.equal(buildCollectPayload(API_KEY, { ...base, serviceId: 1010 }).business_name_id, undefined);
 	assert.equal(sn.business_name_id, "BN1");
 
-	assert.throws(() => buildCollectPayload(API_KEY, { ...base, serviceId: 430 }), ServiceIdError);
+	assert.throws(() => buildCollectPayload(API_KEY, { ...base, serviceId: 1001 }), ServiceIdError);
 
 	const sendBody = buildSendPayload(API_KEY, {
 		amount: 1000,
 		destination: "0700000000",
-		serviceId: 430,
+		serviceId: 1001,
 		customData: "refund:x",
 		ipnUrl: "https://api/ipn",
 	});
@@ -216,7 +220,7 @@ test("corps d'encaissement : uniquement les champs autorisés, business_name_id 
 		["amount", "api_key", "custom_data", "destination", "ipn_url", "service_id"],
 	);
 	assert.throws(
-		() => buildSendPayload(API_KEY, { amount: 1, destination: "1", serviceId: 431, customData: "", ipnUrl: "" }),
+		() => buildSendPayload(API_KEY, { amount: 1, destination: "1", serviceId: 1000, customData: "", ipnUrl: "" }),
 		ServiceIdError,
 	);
 });
@@ -249,7 +253,9 @@ test("numéro national : indicatif et séparateurs retirés, longueur contrôlé
 test("catalogue : restriction par pays, Wave SN masqué sans business_name_id", () => {
 	assert.deepEqual(publicCatalog("ci, ml").map((country) => country.code), ["ci", "ml"]);
 	assert.deepEqual(publicCatalog("cm").map((country) => country.code), []);
-	assert.equal(publicCatalog("").length, 5);
+	// 4 pays : le Burkina n'a plus d'opérateur confirmé.
+	assert.equal(publicCatalog("").length, 4);
+	assert.deepEqual(publicCatalog("bf"), []);
 
 	const withoutBn = pixelinnovAdapter.mobileMoneyCatalog!(config);
 	const senegal = withoutBn.find((country) => country.code === "sn")!;
@@ -298,7 +304,11 @@ test("écran : Wave → sms_link ; ordinateur + QR → QR ; page → redirection
 	assert.deepEqual(decidePaymentAction(orangeQr, true), { type: "qr", qrCode: orangeQr.qrCode });
 	assert.deepEqual(decidePaymentAction(orangeQr, false), { type: "redirect", url: "https://om/pay" });
 
-	const push = buildPaymentAction(orange, { data: { transaction_id: 1 } });
+	// Orange CI : flow « Redirection » (portail Orange) comme Wave.
+	const orangePortal = buildPaymentAction(orange, { data: { sms_link: "https://om.ci/portal", sms_link2: qr } });
+	assert.deepEqual(decidePaymentAction(orangePortal, true), { type: "redirect", url: "https://om.ci/portal" });
+
+	const push = buildPaymentAction(findOperator("mtn_ci")!, { data: { transaction_id: 1 } });
 	assert.deepEqual(decidePaymentAction(push, true), { type: "wait" });
 
 	// Un lien non http(s) n'est jamais suivi.
@@ -380,7 +390,7 @@ test("encaissement : corps exact, transaction_id retenu, état PENDING1, clé ja
 	const result = await pixelinnovAdapter.initiate(initiateContext());
 
 	assert.equal(calls.length, 1);
-	assert.equal(calls[0]!.body.service_id, 431);
+	assert.equal(calls[0]!.body.service_id, 1000);
 	assert.equal(calls[0]!.body.destination, "0700000000");
 	assert.equal(calls[0]!.body.amount, 15_000);
 	assert.equal(calls[0]!.body.currency, "XOF");
@@ -442,15 +452,15 @@ const refundContext = {
 	webhookUrl: "https://api/api/webhooks/pixelinnov",
 	paymentRequest: {
 		paymentDetails: { country: "ci", operator: "orange_ci", phone: "0700000000" },
-		service_id: 431,
+		service_id: 1000,
 	},
 };
 
-test("remboursement : ENVOI avec l'identifiant d'envoi (430), jamais celui de collecte (431)", async () => {
+test("remboursement : ENVOI avec l'identifiant d'envoi (1001), jamais celui de collecte (1000)", async () => {
 	const calls = mockFetch(() => json(200, { data: { transaction_id: 888 } }));
 	const result = await pixelinnovAdapter.refund!(refundContext);
 
-	assert.equal(calls[0]!.body.service_id, 430);
+	assert.equal(calls[0]!.body.service_id, 1001);
 	assert.equal(calls[0]!.body.amount, 5_000);
 	assert.equal(calls[0]!.body.destination, "0700000000");
 	assert.equal(calls[0]!.body.redirect_url, undefined);

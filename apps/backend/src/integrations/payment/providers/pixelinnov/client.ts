@@ -146,7 +146,7 @@ export interface CollectInput {
   redirectUrl: string;
   redirectErrorUrl: string;
   currency: "XOF";
-  /** Wave Sénégal (211) uniquement. */
+  /** Wave Sénégal (1008) uniquement. */
   businessNameId?: string;
 }
 

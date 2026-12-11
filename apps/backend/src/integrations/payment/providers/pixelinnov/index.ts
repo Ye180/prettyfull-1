@@ -108,8 +108,9 @@ const httpsUrl = (value: unknown): string | null =>
 	typeof value === "string" && /^https?:\/\//i.test(value.trim()) ? value.trim() : null;
 
 /**
- * Écran à montrer au client : Wave → `sms_link` ; sinon `redirect_url` ou
- * `payment_url` ; QR code (`sms_link2`) gardé pour l'affichage sur ordinateur.
+ * Écran à montrer au client : flow « Redirection » (Wave, Orange CI) →
+ * `sms_link` ; sinon `redirect_url` ou `payment_url` ; QR code (`sms_link2`)
+ * gardé pour l'affichage sur ordinateur.
  */
 export const buildPaymentAction = (operator: PixelinnovOperator, body: Json): PaymentAction => {
 	const data = (body.data && typeof body.data === "object" ? body.data : {}) as Json;
@@ -117,8 +118,8 @@ export const buildPaymentAction = (operator: PixelinnovOperator, body: Json): Pa
 	const pageUrl = httpsUrl(data.redirect_url) ?? httpsUrl(data.payment_url);
 
 	return {
-		redirectUrl: operator.wave ? (smsLink ?? pageUrl) : pageUrl,
-		forceRedirect: operator.wave && smsLink !== null,
+		redirectUrl: operator.redirects ? (smsLink ?? pageUrl) : pageUrl,
+		forceRedirect: operator.redirects && smsLink !== null,
 		qrCode: toQrCode(data.sms_link2),
 	};
 };
@@ -235,7 +236,7 @@ export const pixelinnovAdapter: PaymentAdapter = {
 			placeholder: "ci,sn,ml,bf,bj",
 		},
 		{
-			// Wave Sénégal (211) uniquement ; sans lui, l'opérateur est masqué.
+			// Wave Sénégal (1008) uniquement ; sans lui, l'opérateur est masqué.
 			key: "business_name_id",
 			label: "Business name ID (Wave Sénégal uniquement)",
 			secret: false,

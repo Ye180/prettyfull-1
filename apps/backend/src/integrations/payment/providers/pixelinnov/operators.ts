@@ -34,8 +34,8 @@ export interface PixelinnovOperator {
 	collectServiceId: number;
 	/** `service_id` d'envoi : remboursement, reversement. */
 	sendServiceId: number;
-	/** Wave : le client valide sur une page Wave (`sms_link`). */
-	wave: boolean;
+	/** Flow « Redirection » : le client valide sur une page de l'opérateur (`sms_link`). */
+	redirects: boolean;
 	/** Wave Sénégal : `business_name_id` exigé à la collecte. */
 	needsBusinessNameId: boolean;
 }
@@ -59,40 +59,44 @@ const operator = (
 	country: PixelinnovCountryCode,
 	collectServiceId: number,
 	sendServiceId: number,
-	options: { wave?: boolean; needsBusinessNameId?: boolean } = {},
+	options: { redirects?: boolean; needsBusinessNameId?: boolean } = {},
 ): PixelinnovOperator => ({
 	id,
 	name,
 	country,
 	collectServiceId,
 	sendServiceId,
-	wave: options.wave ?? false,
+	redirects: options.redirects ?? false,
 	needsBusinessNameId: options.needsBusinessNameId ?? false,
 });
 
 /**
- * Dans les tables Pixelinnov, `cashOutId` est la COLLECTE (le client paie)
- * et `cashInId` l'ENVOI : collecte = cashOut, envoi = cashIn.
+ * Identifiants « Intégration Unifiée » de docs.pixpay.sn/fr/mobile-money/<pays>
+ * (relevés le 2026-12-11). « Collecte (cashout) » = le client paie,
+ * « Reversement (cashin) » = envoi. Les anciens identifiants à 3 chiffres de
+ * l'annexe commerciale (ex. Wave CI 231) sont refusés par PixPay :
+ * « Marchand not have provider ».
  *
- * Free Sénégal figure dans l'offre mais n'a pas encore d'identifiant
- * communiqué : à ajouter ici dès réception, jamais avec un nombre supposé.
+ * Volontairement absents, jamais avec un nombre supposé :
+ *  - Moov Burkina : la doc lui donne 1030/1031, les identifiants de Coris ;
+ *  - Orange Burkina : flow OTP (`om_otp`), non géré par le storefront ;
+ *  - Wave Mali : la doc lui donne 1008/1009, ceux de Wave Sénégal ;
+ *  - YAS Sénégal (1012/1013) : hors offre commerciale.
  */
 export const PIXELINNOV_OPERATORS: readonly PixelinnovOperator[] = [
 	// Côte d'Ivoire
-	operator("orange_ci", "Orange Money", "ci", 431, 430),
-	operator("mtn_ci", "MTN MoMo", "ci", 525, 524),
-	operator("moov_ci", "Moov Money", "ci", 333, 332),
-	operator("wave_ci", "Wave", "ci", 231, 230, { wave: true }),
+	operator("orange_ci", "Orange Money", "ci", 1000, 1001, { redirects: true }),
+	operator("mtn_ci", "MTN MoMo", "ci", 1002, 1003),
+	operator("moov_ci", "Moov Money", "ci", 1004, 1005),
+	operator("wave_ci", "Wave", "ci", 1006, 1007, { redirects: true }),
 	// Sénégal
-	operator("orange_sn", "Orange Money", "sn", 213, 214),
-	operator("wave_sn", "Wave", "sn", 211, 210, { wave: true, needsBusinessNameId: true }),
+	operator("orange_sn", "Orange Money", "sn", 1010, 1011),
+	operator("wave_sn", "Wave", "sn", 1008, 1009, { redirects: true, needsBusinessNameId: true }),
 	// Mali
-	operator("moov_ml", "Moov Money", "ml", 355, 354),
-	operator("orange_ml", "Orange Money", "ml", 387, 386),
-	// Burkina Faso
-	operator("moov_bf", "Moov Money", "bf", 239, 238),
+	operator("moov_ml", "Moov Money", "ml", 1014, 1015),
+	operator("orange_ml", "Orange Money", "ml", 1016, 1017),
 	// Bénin
-	operator("mtn_bj", "MTN MoMo", "bj", 523, 522),
+	operator("mtn_bj", "MTN MoMo", "bj", 1038, 1039),
 ];
 
 const byId = new Map(PIXELINNOV_OPERATORS.map((entry) => [entry.id, entry]));
@@ -192,17 +196,20 @@ export const publicCatalog = (enabled?: string): MobileMoneyCountry[] => {
 
 	return PIXELINNOV_COUNTRIES.filter(
 		(country) => wanted.length === 0 || wanted.includes(country.code),
-	).map((country) => ({
-		code: country.code,
-		name: country.name,
-		dialCode: country.dialCode,
-		phoneLength: country.phoneLength,
-		operators: PIXELINNOV_OPERATORS.filter((entry) => entry.country === country.code).map(
-			(entry) => ({ id: entry.id, name: entry.name, redirects: entry.wave }),
-		),
-	}));
+	)
+		.map((country) => ({
+			code: country.code,
+			name: country.name,
+			dialCode: country.dialCode,
+			phoneLength: country.phoneLength,
+			operators: PIXELINNOV_OPERATORS.filter((entry) => entry.country === country.code).map(
+				(entry) => ({ id: entry.id, name: entry.name, redirects: entry.redirects }),
+			),
+		}))
+		// Un pays sans opérateur utilisable (Burkina, voir plus haut) n'est pas proposé.
+		.filter((country) => country.operators.length > 0);
 };
 
-/** `business_name_id` à joindre à la collecte (Wave Sénégal, 211). */
+/** `business_name_id` à joindre à la collecte (Wave Sénégal, 1008). */
 export const requiresBusinessNameId = (collectServiceId: number): boolean =>
 	byCollect.get(collectServiceId)?.needsBusinessNameId ?? false;
