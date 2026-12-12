@@ -239,6 +239,7 @@ webhookRoutes.post("/:provider", async (c) => {
 				await markPaymentFailed(
 					order.id,
 					`Paiement ${verdict.status === "cancelled" ? "annulé" : "refusé"} par ${adapter.name}`,
+					providerKey,
 				);
 			}
 		}

@@ -610,13 +610,14 @@ export const checkout = async (
 		await markOrderPaid(orderId, { comment: `Paiement ${adapter.name} confirmé` });
 	}
 
-	// Refus immédiat (clé invalide, prestataire injoignable…) : la commande
-	// reste réservée et la cliente pourra reprendre le paiement.
+	// Refus immédiat (clé invalide, opérateur non activé…). Mobile Money : la
+	// commande est refusée et l'erreur remonte au tunnel, qui reste sur le
+	// paiement avec le panier intact. Autres moyens : la commande reste
+	// réservée et la cliente pourra reprendre le paiement.
 	if (initiation.status === "failed") {
-		await markPaymentFailed(
-			orderId,
-			initiation.errorMessage ?? `Paiement ${adapter.name} refusé`,
-		);
+		const reason = initiation.errorMessage ?? `Paiement ${adapter.name} refusé`;
+		await markPaymentFailed(orderId, reason, adapter.key);
+		if (REFUSE_ORDER_ON_FAILURE.has(adapter.key)) throw paymentError(reason);
 	}
 
 	const order = await getOrder(orderId);
@@ -844,17 +845,56 @@ export const markOrderPaid = async (
 	});
 };
 
-/** Marque un paiement en échec ; le stock reste réservé jusqu'à expiration. */
+/**
+ * Moyens dont l'échec **refuse** la commande au lieu de la laisser en attente
+ * de reprise : en Mobile Money, l'argent n'a pas bougé et la cliente ne doit
+ * pas voir une commande qui n'existe pas. Un encaissement tardif sur une
+ * commande refusée est signalé « à rembourser » par le rapprochement.
+ */
+const REFUSE_ORDER_ON_FAILURE = new Set(["pixelinnov"]);
+
+/**
+ * Marque un paiement en échec.
+ *
+ * Mobile Money : la commande est refusée (`cancelled`, paiement `failed`) et
+ * son stock libéré aussitôt. Autres moyens : elle reste en `pending_payment`,
+ * stock réservé jusqu'à expiration, pour que la cliente reprenne le paiement.
+ */
 export const markPaymentFailed = async (
 	orderId: string,
 	reason: string,
+	providerKey?: string,
 ): Promise<void> => {
-	await db
-		.update(t.orders)
-		.set({ paymentStatus: "failed", updatedAt: new Date() })
-		.where(and(eq(t.orders.id, orderId), eq(t.orders.paymentStatus, "pending")));
+	const refuse = providerKey !== undefined && REFUSE_ORDER_ON_FAILURE.has(providerKey);
 
 	await db.transaction(async (tx) => {
+		const [order] = await tx
+			.select({ status: t.orders.status, paymentStatus: t.orders.paymentStatus })
+			.from(t.orders)
+			.where(eq(t.orders.id, orderId))
+			.for("update")
+			.limit(1);
+
+		// Déjà payée, refusée ou annulée : un échec rejoué ne réécrit rien.
+		if (order?.status !== "pending_payment" || order.paymentStatus === "paid") return;
+
+		const now = new Date();
+
+		if (refuse) {
+			await inventory.releaseReservations(tx, { orderId });
+			// ponytail: l'usage du code promo n'est pas rendu ; à décrémenter si les refus deviennent fréquents.
+			await tx
+				.update(t.orders)
+				.set({ status: "cancelled", paymentStatus: "failed", cancelledAt: now, updatedAt: now })
+				.where(eq(t.orders.id, orderId));
+			await appendStatusHistory(tx, orderId, "pending_payment", "cancelled", `Commande refusée : ${reason}`);
+			return;
+		}
+
+		await tx
+			.update(t.orders)
+			.set({ paymentStatus: "failed", updatedAt: now })
+			.where(and(eq(t.orders.id, orderId), eq(t.orders.paymentStatus, "pending")));
 		await appendStatusHistory(tx, orderId, "pending_payment", "pending_payment", reason);
 	});
 };

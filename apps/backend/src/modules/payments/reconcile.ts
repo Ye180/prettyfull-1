@@ -131,7 +131,11 @@ const applyPaymentReading = async (
 			.limit(1);
 
 		if (!stillPending && order.status === "pending_payment") {
-			await markPaymentFailed(order.id, `Paiement ${adapter.name} non abouti (${reading.rawState ?? "échec"})`);
+			await markPaymentFailed(
+				order.id,
+				`Paiement ${adapter.name} non abouti (${reading.rawState ?? "échec"})`,
+				adapter.key,
+			);
 		}
 		return "failed";
 	}

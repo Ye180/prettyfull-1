@@ -107,6 +107,10 @@ const OrderConfirmationView = () => {
 		return () => clearTimeout(timer);
 	}, [confirming, mobilePayment]);
 
+	// Mobile Money refusé (opérateur, délai, refus du client) : la commande est
+	// annulée côté serveur et le stock libéré - rien à reprendre ni à suivre.
+	const orderRefused = order?.status === "canceled" && order.payment_status === "failed";
+
 	const paymentIncomplete =
 		order !== undefined &&
 		order.status !== "canceled" &&
@@ -195,7 +199,19 @@ const OrderConfirmationView = () => {
 	return (
 		<main className="w-full min-h-screen bg-white text-gray-900 pb-28 pt-8 sm:pt-14">
 			<div className="max-w-[860px] mx-auto px-4 sm:px-6">
-				{paymentIncomplete ? (
+				{orderRefused ? (
+					<div role="alert" className="text-center space-y-3 pb-8 sm:pb-10">
+						<span className="inline-block text-xs uppercase tracking-widest font-semibold text-red-700 bg-red-50 border border-red-200 rounded-full px-3 py-1">
+							{t("orderRefusedBadge")}
+						</span>
+						<h1 className="text-3xl sm:text-4xl font-extrabold font-sans tracking-tight text-gray-950">
+							{t("orderRefusedTitle")}
+						</h1>
+						<p className="text-sm sm:text-base text-gray-500 max-w-md mx-auto">
+							{t("orderRefusedDescription")}
+						</p>
+					</div>
+				) : paymentIncomplete ? (
 					<div className="text-center space-y-3 pb-8 sm:pb-10">
 						<span className="inline-block text-xs uppercase tracking-widest font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-full px-3 py-1">
 							{t("paymentIncompleteBadge")}
@@ -421,12 +437,14 @@ const OrderConfirmationView = () => {
 
 				{/* Action Buttons */}
 				<div className="flex flex-col sm:flex-row gap-3.5 sm:gap-4 justify-center items-center pt-2">
-					<Link
-						href="/account/orders"
-						className="w-full sm:w-auto px-8 py-3.5 bg-black hover:bg-black/85 text-white font-semibold rounded-sm transition shadow-sm cursor-pointer text-sm sm:text-base text-center"
-					>
-						{t("trackYourOrder")}
-					</Link>
+					{!orderRefused && (
+						<Link
+							href="/account/orders"
+							className="w-full sm:w-auto px-8 py-3.5 bg-black hover:bg-black/85 text-white font-semibold rounded-sm transition shadow-sm cursor-pointer text-sm sm:text-base text-center"
+						>
+							{t("trackYourOrder")}
+						</Link>
+					)}
 
 					<Link
 						href="/"
